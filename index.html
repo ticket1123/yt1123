@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>威序YT刮刮樂</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      margin: 0;
+      background-color: #f0f2f5;
+    }
+    .container {
+      text-align: center;
+      background: white;
+      padding: 30px;
+      border-radius: 12px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+      width: 320px;
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+    input[type="text"], input[type="password"] {
+      width: 80%;
+      padding: 10px;
+      margin: 10px 0;
+      font-size: 16px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      text-align: center;
+    }
+    button {
+      padding: 10px 20px;
+      font-size: 16px;
+      cursor: pointer;
+      background-color: #4CAF50;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      margin-top: 10px;
+    }
+    button:hover { background-color: #45a049; }
+    #counter-btn {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background-color: #666;
+    }
+    /* 刮刮樂特效區塊 */
+    #scratch-area {
+      position: relative;
+      width: 250px;
+      height: 150px;
+      margin: 20px auto;
+      user-select: none;
+    }
+    #prize-text {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-size: 24px;
+      font-weight: bold;
+      color: #d32f2f;
+      background-color: #fff8e1;
+      border: 2px dashed #ffb300;
+      box-sizing: border-box;
+      z-index: 1;
+    }
+    canvas {
+      position: absolute;
+      top: 0; left: 0;
+      z-index: 2;
+      cursor: pointer;
+    }
+    /* 櫃檯清單樣式 */
+    .winner-item {
+      background: #f9f9f9;
+      border: 1px solid #ddd;
+      padding: 10px;
+      margin-top: 10px;
+      border-radius: 6px;
+      text-align: left;
+      font-size: 14px;
+    }
+    .delete-btn {
+      background-color: #f44336;
+      padding: 5px 10px;
+      font-size: 12px;
+      float: right;
+      margin-top: -5px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 首頁視圖 -->
+  <div id="home-view" class="container">
+    <h2>請輸入8位代碼</h2>
+    <input type="text" id="code-input" maxlength="8" placeholder="輸入代碼">
+    <br>
+    <button id="verify-btn">確認</button>
+  </div>
+
+  <!-- 刮刮樂視圖 -->
+  <div id="scratch-view" class="container" style="display: none;">
+    <h2>YT訂閱刮刮樂</h2>
+    <div id="scratch-area">
+      <div id="prize-text"></div>
+      <canvas id="scratch-canvas" width="250" height="150"></canvas>
+    </div>
+    
+    <div id="claim-area" style="background: #e3f2fd; padding: 15px; border-radius: 8px; margin-top: 15px;">
+      <p style="margin: 0 0 10px 0; font-weight: bold; color: #1565c0;">刮開後請輸入姓名領獎</p>
+      <input type="text" id="winner-name" placeholder="您的姓名">
+      <br>
+      <button id="submit-name-btn" style="background-color: #1976d2;">確認送出</button>
+    </div>
+  </div>
+
+  <!-- 櫃檯密碼視圖 -->
+  <div id="counter-login-view" class="container" style="display: none;">
+    <h2>櫃檯登入</h2>
+    <input type="password" id="password-input" placeholder="請輸入密碼">
+    <br>
+    <button id="login-btn">進入</button>
+    <button id="cancel-login-btn" style="background-color: #ccc; color: black;">取消</button>
+  </div>
+
+  <!-- 櫃檯管理視圖 -->
+  <div id="counter-view" class="container" style="display: none;">
+    <h2>櫃檯管理</h2>
+    
+    <div style="background: #f0f0f0; padding: 15px; border-radius: 8px; margin-bottom: 15px;">
+      <input type="text" id="new-code-input" maxlength="8" placeholder="請輸入新代碼 (8位)" style="width: 80%;">
+      <button id="create-code-btn" style="width: 80%;">新增代碼</button>
+    </div>
+
+    <button id="counter-home-btn" style="background-color: #ccc; color: black;">回首頁</button>
+    
+    <h3 style="margin-top: 20px; border-bottom: 1px solid #ccc; padding-bottom: 5px;">領獎名單</h3>
+    <div id="winner-list"></div>
+  </div>
+
+  <!-- 櫃檯按鈕 (常駐右下角) -->
+  <button id="counter-btn">櫃檯</button>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, getDocs, deleteDoc } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+    // ⚠️ 記得替換成你自己的 Firebase 設定碼！
+    const firebaseConfig = {
+  apiKey: "AIzaSyAVqVf94woAu25U2pJNgGzpXUEpqwR9LPw",
+  authDomain: "lottery-c5314.firebaseapp.com",
+  projectId: "lottery-c5314",
+  storageBucket: "lottery-c5314.firebasestorage.app",
+  messagingSenderId: "1033101333396",
+  appId: "1:1033101333396:web:de0148b748c5094412b581",
+  measurementId: "G-22KGXL9RXX"
+};
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    let currentActiveCode = "";
+
+    // 視圖切換函數
+    function showView(viewId) {
+      document.getElementById('home-view').style.display = 'none';
+      document.getElementById('scratch-view').style.display = 'none';
+      document.getElementById('counter-login-view').style.display = 'none';
+      document.getElementById('counter-view').style.display = 'none';
+      document.getElementById(viewId).style.display = 'block';
+    }
+
+    // 抽獎機率
+    function getRandomPrize() {
+      const rand = Math.random() * 100; 
+      if (rand < 40) return "寶可夢卡 3 張";        
+      if (rand < 70) return "寶可夢卡 4 張";        
+      if (rand < 85) return "寶可夢卡 5 張";        
+      if (rand < 97) return "寶可夢卡 6 張";        
+      if (rand < 99) return "寶可夢卡 20 張";       
+      return "寶可夢卡 30 張";                      
+    }
+
+    // --- 首頁：代碼驗證 ---
+    document.getElementById('verify-btn').addEventListener('click', async () => {
+      const code = document.getElementById('code-input').value.trim();
+      if (code.length !== 8) return alert("代碼錯誤");
+
+      try {
+        const docRef = doc(db, "codes", code);
+        const docSnap = await getDoc(docRef);
+
+        if (docSnap.exists()) {
+          const data = docSnap.data();
+          if (data.used) {
+            alert("此代碼已經使用過了！");
+          } else {
+            currentActiveCode = code;
+            const prize = getRandomPrize();
+            await setDoc(docRef, { used: true, prize: prize }, { merge: true });
+            
+            document.getElementById('prize-text').innerText = prize;
+            document.getElementById('winner-name').value = ''; 
+            showView('scratch-view');
+            initScratchCanvas(); 
+          }
+        } else {
+          alert("代碼錯誤");
+        }
+      } catch (error) {
+        alert("系統錯誤，請檢查資料庫。");
+      }
+    });
+
+    // --- 領獎送出 ---
+    document.getElementById('submit-name-btn').addEventListener('click', async () => {
+      const name = document.getElementById('winner-name').value.trim();
+      if (!name) return alert("請輸入姓名！");
+      
+      try {
+        await updateDoc(doc(db, "codes", currentActiveCode), { winnerName: name });
+        alert("送出成功！請至櫃檯領獎。");
+        location.reload(); 
+      } catch (error) {
+        alert("資料送出失敗，請重試。");
+      }
+    });
+
+    // --- 櫃檯登入與導覽按鈕 ---
+    document.getElementById('counter-btn').addEventListener('click', () => {
+      showView('counter-login-view');
+      document.getElementById('password-input').value = '';
+    });
+
+    // 取消登入，回首頁
+    document.getElementById('cancel-login-btn').addEventListener('click', () => {
+      showView('home-view');
+    });
+
+    // 從櫃檯管理回首頁
+    document.getElementById('counter-home-btn').addEventListener('click', () => {
+      showView('home-view');
+    });
+
+    document.getElementById('login-btn').addEventListener('click', () => {
+      const pwd = document.getElementById('password-input').value;
+      if (pwd === "720617") {
+        showView('counter-view');
+        loadWinners(); 
+      } else {
+        alert("密碼錯誤");
+      }
+    });
+
+    // --- 櫃檯：建立代碼 ---
+    document.getElementById('create-code-btn').addEventListener('click', async () => {
+      const newCode = document.getElementById('new-code-input').value.trim();
+      
+      if (newCode.length === 8) {
+        try {
+          await setDoc(doc(db, "codes", newCode), { used: false });
+          alert("建立成功！");
+          document.getElementById('new-code-input').value = ''; 
+        } catch (error) {
+          alert("建立失敗，請檢查資料庫連線。");
+        }
+      } else {
+        alert("格式錯誤，請輸入剛好8位的代碼");
+      }
+    });
+
+    // --- 載入領獎名單 ---
+    async function loadWinners() {
+      const listDiv = document.getElementById('winner-list');
+      listDiv.innerHTML = "載入中...";
+      
+      try {
+        const querySnapshot = await getDocs(collection(db, "codes"));
+        let htmlContent = "";
+        
+        querySnapshot.forEach((docSnap) => {
+          const data = docSnap.data();
+          if (data.winnerName) {
+            // 注意這裡把 onClick 拿掉，改成用 class 和 data-id 來綁定
+            htmlContent += `
+              <div class="winner-item">
+                <strong>${data.winnerName}</strong> 抽中：${data.prize}<br>
+                <span style="color: #666; font-size: 12px;">代碼：${docSnap.id}</span>
+                <button class="delete-btn" data-id="${docSnap.id}">消除</button>
+              </div>
+            `;
+          }
+        });
+        
+        listDiv.innerHTML = htmlContent || "<p>目前沒有領獎紀錄</p>";
+      } catch (error) {
+        listDiv.innerHTML = "載入名單失敗";
+      }
+    }
+
+    // --- 消除領獎紀錄 (事件委派) ---
+    // 綁定在父元素上，這樣動態產生的按鈕也能感應到點擊
+    document.getElementById('winner-list').addEventListener('click', async (e) => {
+      // 檢查被點擊的元素是不是擁有 delete-btn 這個 class 的按鈕
+      if (e.target.classList.contains('delete-btn')) {
+        const codeId = e.target.getAttribute('data-id'); // 抓取要刪除的代碼
+        if (confirm(`確定要消除代碼 ${codeId} 的紀錄嗎？`)) {
+          try {
+            await deleteDoc(doc(db, "codes", codeId));
+            loadWinners(); // 刪除後重新載入名單
+          } catch (error) {
+            alert("消除失敗！");
+          }
+        }
+      }
+    });
+
+    // --- HTML5 Canvas 刮刮樂特效邏輯 ---
+    function initScratchCanvas() {
+      const canvas = document.getElementById('scratch-canvas');
+      const ctx = canvas.getContext('2d');
+      let isDrawing = false;
+
+      ctx.fillStyle = '#c0c0c0';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      
+      ctx.font = "20px Arial";
+      ctx.fillStyle = "#666";
+      ctx.fillText("用滑鼠/手指刮開", 50, 80);
+
+      ctx.globalCompositeOperation = 'destination-out';
+
+      function scratch(e) {
+        if (!isDrawing) return;
+        e.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        const x = clientX - rect.left;
+        const y = clientY - rect.top;
+
+        ctx.beginPath();
+        ctx.arc(x, y, 15, 0, Math.PI * 2, false); 
+        ctx.fill();
+      }
+
+      canvas.addEventListener('mousedown', () => isDrawing = true);
+      canvas.addEventListener('mousemove', scratch);
+      canvas.addEventListener('mouseup', () => isDrawing = false);
+      canvas.addEventListener('mouseleave', () => isDrawing = false);
+
+      canvas.addEventListener('touchstart', (e) => { isDrawing = true; scratch(e); });
+      canvas.addEventListener('touchmove', scratch, { passive: false });
+      canvas.addEventListener('touchend', () => isDrawing = false);
+    }
+  </script>
+</body>
+</html>
